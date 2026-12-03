@@ -102,6 +102,8 @@ interface MarkdownEditorProps {
   isSavingToDrive?: boolean;
   isDriveSyncing?: boolean;
   driveStatus?: DriveConnectionStatus;
+  /** Why Drive is disconnected, if known; shown in the reconnect banner. */
+  driveStatusError?: string;
   isUnsavedToDrive?: boolean;
   onReconnectDrive?: () => void;
   googleUser?: User | null;
@@ -127,6 +129,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   isSavingToDrive = false,
   isDriveSyncing = false,
   driveStatus = 'disconnected',
+  driveStatusError,
   isUnsavedToDrive = false,
   onReconnectDrive,
   googleUser,
@@ -996,6 +999,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
               {isUnsavedToDrive
                 ? 'Your latest edits are safe in browser storage. Click to reconnect and sync.'
                 : 'Your files are safe in local storage. Click Reconnect to resume sync.'}
+              {driveStatusError && (
+                <span className="block mt-0.5 text-amber-800" id="drive-status-error">
+                  {driveStatusError}
+                </span>
+              )}
             </span>
           </div>
           {onReconnectDrive && (
