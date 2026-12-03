@@ -25,19 +25,22 @@ vi.mock('firebase/auth', () => {
 });
 
 import {
-  DRIVE_FILE_SCOPE,
-  MISSING_DRIVE_ACCESS_MESSAGE,
-  MissingDriveAccessError,
+  MISSING_GOOGLE_ACCESS_MESSAGE,
+  MissingGoogleAccessError,
+  REQUESTED_SCOPES,
+  findMissingScopes,
   googleSignIn,
+  isScopeError,
   subscribeDriveStatus,
   testDriveConnection,
-  tokenHasDriveAccess,
 } from '../googleAuth';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-const ALL_SCOPES = `openid ${DRIVE_FILE_SCOPE} https://www.googleapis.com/auth/documents.readonly`;
+const ALL_SCOPES = ['openid', ...REQUESTED_SCOPES].join(' ');
+const DRIVE_ONLY = 'openid https://www.googleapis.com/auth/drive.file';
+const SCOPE_ERROR = 'Request had insufficient authentication scopes.';
 const fetchMock = vi.fn();
 
 /** Signs in with a token whose granted scopes Google reports as `scope`. */
@@ -72,31 +75,45 @@ afterEach(() => {
   firebase.setCustomParameters.mockReset();
 });
 
-describe('tokenHasDriveAccess', () => {
-  it('is true when Google lists the Drive scope', async () => {
+describe('findMissingScopes', () => {
+  it('is empty when every requested permission was granted', async () => {
     fetchMock.mockResolvedValue(json({ scope: ALL_SCOPES }));
-    expect(await tokenHasDriveAccess('tok')).toBe(true);
+    expect(await findMissingScopes('tok')).toEqual([]);
   });
 
-  it('is false when the Drive box was unticked', async () => {
-    fetchMock.mockResolvedValue(json({ scope: 'openid email profile' }));
-    expect(await tokenHasDriveAccess('tok')).toBe(false);
+  it('lists the permissions whose boxes were unticked', async () => {
+    fetchMock.mockResolvedValue(json({ scope: DRIVE_ONLY }));
+    expect(await findMissingScopes('tok')).toEqual(REQUESTED_SCOPES.slice(1));
   });
 
   it("doesn't block sign-in when the lookup fails", async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
-    expect(await tokenHasDriveAccess('tok')).toBe(true);
+    expect(await findMissingScopes('tok')).toEqual([]);
     fetchMock.mockResolvedValue(json({ error: 'invalid_token' }, 400));
-    expect(await tokenHasDriveAccess('tok')).toBe(true);
+    expect(await findMissingScopes('tok')).toEqual([]);
+  });
+});
+
+describe('isScopeError', () => {
+  it('recognizes a missing permission', () => {
+    expect(isScopeError(403, JSON.stringify({ error: { message: SCOPE_ERROR } }))).toBe(true);
+  });
+
+  it('ignores rate limits and files the user may not open', () => {
+    expect(isScopeError(403, 'User rate limit exceeded')).toBe(false);
+    expect(isScopeError(403, 'The user does not have sufficient permissions for this file.')).toBe(
+      false,
+    );
+    expect(isScopeError(401, SCOPE_ERROR)).toBe(false);
   });
 });
 
 describe('googleSignIn', () => {
-  it('rejects a sign-in without Drive access and asks Google for consent next time', async () => {
+  it('rejects a sign-in with an unticked permission and asks Google for consent next time', async () => {
     const status = trackStatus();
-    mockSignIn('openid email profile');
-    await expect(googleSignIn()).rejects.toBeInstanceOf(MissingDriveAccessError);
-    expect(status.last()).toEqual({ status: 'disconnected', error: MISSING_DRIVE_ACCESS_MESSAGE });
+    mockSignIn(DRIVE_ONLY);
+    await expect(googleSignIn()).rejects.toBeInstanceOf(MissingGoogleAccessError);
+    expect(status.last()).toEqual({ status: 'disconnected', error: MISSING_GOOGLE_ACCESS_MESSAGE });
 
     mockSignIn(ALL_SCOPES);
     const result = await googleSignIn();
@@ -137,14 +154,12 @@ describe('testDriveConnection', () => {
     status.unsubscribe();
   });
 
-  it('explains a missing Drive permission and forces consent on the next sign-in', async () => {
+  it('explains a missing permission and forces consent on the next sign-in', async () => {
     const status = trackStatus();
-    fetchMock.mockResolvedValue(
-      json({ error: { message: 'Request had insufficient authentication scopes.' } }, 403),
-    );
+    fetchMock.mockResolvedValue(json({ error: { message: SCOPE_ERROR } }, 403));
     const res = await testDriveConnection();
-    expect(res).toEqual({ ok: false, error: MISSING_DRIVE_ACCESS_MESSAGE });
-    expect(status.last()).toEqual({ status: 'disconnected', error: MISSING_DRIVE_ACCESS_MESSAGE });
+    expect(res).toEqual({ ok: false, error: MISSING_GOOGLE_ACCESS_MESSAGE });
+    expect(status.last()).toEqual({ status: 'disconnected', error: MISSING_GOOGLE_ACCESS_MESSAGE });
 
     mockSignIn(ALL_SCOPES);
     await googleSignIn();

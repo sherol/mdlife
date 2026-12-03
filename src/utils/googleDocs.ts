@@ -6,6 +6,11 @@
 
 import firebaseConfig from '../../firebase-applet-config.json';
 import { getErrorMessage } from './errors';
+import {
+  isScopeError,
+  MISSING_GOOGLE_ACCESS_MESSAGE,
+  reportMissingGoogleAccess,
+} from './googleAuth';
 
 /** The parts of the gapi loader and the Google Picker API this module uses. */
 interface GapiLoader {
@@ -326,10 +331,14 @@ export async function fetchGoogleDocData(
   );
 
   if (!exportRes.ok) {
+    const errText = await exportRes.text().catch(() => '');
+    if (isScopeError(exportRes.status, errText)) {
+      reportMissingGoogleAccess();
+      throw new Error(MISSING_GOOGLE_ACCESS_MESSAGE);
+    }
     let errDetail = 'Failed to fetch Google Document';
     try {
-      const errJson = await exportRes.json();
-      errDetail = errJson.error?.message || errDetail;
+      errDetail = JSON.parse(errText).error?.message || errDetail;
     } catch {
       errDetail = `${exportRes.status} ${exportRes.statusText}`;
     }

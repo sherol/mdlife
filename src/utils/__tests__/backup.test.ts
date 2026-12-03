@@ -4,6 +4,10 @@ import { VaultFile } from '../../types';
 vi.mock('../googleAuth', () => ({
   getAccessToken: async () => 'test-token',
   markTokenExpired: () => {},
+  isScopeError: (status: number, body: string) =>
+    status === 403 && /insufficient authentication scopes/i.test(body),
+  reportMissingGoogleAccess: vi.fn(),
+  MISSING_GOOGLE_ACCESS_MESSAGE: 'missing access',
 }));
 
 import {

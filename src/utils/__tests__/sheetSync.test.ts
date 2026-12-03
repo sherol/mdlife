@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../googleAuth', () => ({
   getAccessToken: async () => 'token',
   markTokenExpired: vi.fn(),
+  isScopeError: (status: number, body: string) =>
+    status === 403 && /insufficient authentication scopes/i.test(body),
+  reportMissingGoogleAccess: vi.fn(),
+  MISSING_GOOGLE_ACCESS_MESSAGE: 'missing access',
 }));
 vi.mock('../googleDocs', () => ({ openDrivePicker: vi.fn() }));
 
