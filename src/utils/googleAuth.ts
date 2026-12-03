@@ -16,49 +16,57 @@ const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
 const provider = new GoogleAuthProvider();
-// Request Google Drive and Google Docs scopes (least-privilege for vault sync, Google Picker, and Docs import)
-provider.addScope('https://www.googleapis.com/auth/drive.file');
-provider.addScope('https://www.googleapis.com/auth/drive.metadata.readonly');
-provider.addScope('https://www.googleapis.com/auth/documents.readonly');
+// Least-privilege scopes for vault sync, Google Picker, and Docs import / shared-Doc sync.
+export const REQUESTED_SCOPES = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+  'https://www.googleapis.com/auth/documents.readonly',
+];
+REQUESTED_SCOPES.forEach((scope) => provider.addScope(scope));
 
-/** Without this scope mdlife can't read or save the vault. */
-export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const TOKENINFO_URL = 'https://oauth2.googleapis.com/tokeninfo';
 
-export const MISSING_DRIVE_ACCESS_MESSAGE =
-  "Google didn't give mdlife access to your Drive. Click Reconnect Drive and, on Google's " +
-  'permission screen, tick the box that lets mdlife see, edit and create its Drive files.';
+export const MISSING_GOOGLE_ACCESS_MESSAGE =
+  "Google didn't give mdlife all the access it needs. Click Reconnect Drive and, on Google's " +
+  'permission screen, tick every box (or "Select all") before you continue.';
 
-/** Google's consent screen lets people untick Drive access; the sign-in then "succeeds" without it. */
-export class MissingDriveAccessError extends Error {
+/** Google's consent screen lets people untick permissions; the sign-in then "succeeds" without them. */
+export class MissingGoogleAccessError extends Error {
   constructor() {
-    super(MISSING_DRIVE_ACCESS_MESSAGE);
-    this.name = 'MissingDriveAccessError';
+    super(MISSING_GOOGLE_ACCESS_MESSAGE);
+    this.name = 'MissingGoogleAccessError';
   }
 }
 
-// After a sign-in without Drive access, ask Google to show the permission checkboxes again.
+// After a sign-in without full access, ask Google to show the permission checkboxes again.
 let forceConsentNextSignIn = false;
 
 /**
- * Asks Google which scopes the token carries. Returns false only when Google answers and Drive
- * access is missing; a failed lookup (offline, blocked) doesn't stop the sign-in.
+ * Asks Google which scopes the token carries and returns the requested ones that are missing.
+ * A failed lookup (offline, blocked) returns none, so it never stops a sign-in by itself.
  */
-export const tokenHasDriveAccess = async (token: string): Promise<boolean> => {
+export const findMissingScopes = async (token: string): Promise<string[]> => {
   try {
     const res = await fetch(`${TOKENINFO_URL}?access_token=${encodeURIComponent(token)}`);
-    if (!res.ok) return true;
+    if (!res.ok) return [];
     const info = (await res.json()) as { scope?: unknown };
-    if (typeof info.scope !== 'string') return true;
-    return info.scope.split(/\s+/).includes(DRIVE_FILE_SCOPE);
+    if (typeof info.scope !== 'string') return [];
+    const granted = new Set(info.scope.split(/\s+/));
+    return REQUESTED_SCOPES.filter((scope) => !granted.has(scope));
   } catch {
-    return true;
+    return [];
   }
 };
 
-/** True for Drive's 403 answers that mean the token lacks permission (not a rate limit). */
-const isPermissionError = (status: number, body: string): boolean =>
-  status === 403 && /insufficient|scope|permission/i.test(body) && !/rate ?limit/i.test(body);
+/**
+ * True when a Google API refused a request because the token lacks a permission the user
+ * didn't grant (not a rate limit, and not a file shared without access).
+ */
+export const isScopeError = (status: number, body: string): boolean =>
+  status === 403 &&
+  /insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficientScopes/i.test(
+    body,
+  );
 
 // The OAuth access token lives in memory, mirrored to sessionStorage (per tab, cleared when the
 // tab closes) so a reload doesn't force a new popup. It is never written to localStorage.
@@ -181,6 +189,16 @@ export const subscribeDriveStatus = (listener: StatusListener) => {
 };
 
 /**
+ * Called when a Google API says the token lacks a permission. Only a new sign-in that grants
+ * it helps, so drop the token, explain, and show Google's permission screen on Reconnect.
+ */
+export const reportMissingGoogleAccess = () => {
+  clearToken();
+  forceConsentNextSignIn = true;
+  notifyDriveStatus('disconnected', { error: MISSING_GOOGLE_ACCESS_MESSAGE });
+};
+
+/**
  * Called when an API request fails with 401 Unauthorized or the token reaches its expiry
  */
 export const markTokenExpired = (reason = 'Google Drive access token expired') => {
@@ -230,9 +248,9 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     if (!credential?.accessToken) {
       throw new Error('Failed to obtain Google OAuth access token');
     }
-    if (!(await tokenHasDriveAccess(credential.accessToken))) {
+    if ((await findMissingScopes(credential.accessToken)).length > 0) {
       forceConsentNextSignIn = true;
-      throw new MissingDriveAccessError();
+      throw new MissingGoogleAccessError();
     }
     forceConsentNextSignIn = false;
 
@@ -310,12 +328,9 @@ export const testDriveConnection = async (): Promise<{
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      if (isPermissionError(res.status, errText)) {
-        // The token is valid but can't use Drive: only a new sign-in with Drive access fixes it.
-        clearToken();
-        forceConsentNextSignIn = true;
-        notifyDriveStatus('disconnected', { error: MISSING_DRIVE_ACCESS_MESSAGE });
-        return { ok: false, error: MISSING_DRIVE_ACCESS_MESSAGE };
+      if (isScopeError(res.status, errText)) {
+        reportMissingGoogleAccess();
+        return { ok: false, error: MISSING_GOOGLE_ACCESS_MESSAGE };
       }
       // Rate limits and Google outages are temporary: keep the session, the next check retries.
       notifyDriveStatus(statusBefore === 'checking' ? 'connected' : statusBefore);

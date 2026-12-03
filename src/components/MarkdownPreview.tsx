@@ -460,7 +460,9 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
       .filter(
         (f) =>
           f.id !== file.id &&
-          extractWikiLinks(f.content).some((link) => resolveWikiTarget(link, deferredAllFiles, f)?.id === file.id),
+          extractWikiLinks(f.content).some(
+            (link) => resolveWikiTarget(link, deferredAllFiles, f)?.id === file.id,
+          ),
       )
       .sort((a, b) => (a.frontmatter.title || a.name).localeCompare(b.frontmatter.title || b.name));
   }, [deferredAllFiles, file.id]);

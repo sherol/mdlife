@@ -18,7 +18,7 @@ Live: https://sherol.github.io/mdlife (offline demo without Google login: https:
   - Share a project folder with another Google account.
   - If a file changed in Drive since you last loaded it, your version is saved and Drive's version is kept next to it as `<name> (conflict).md`.
   - Works offline: edits stay in the browser and sync when the connection (or Google session) is back. You can also skip sign-in and use local-only mode.
-  - If Google's permission screen is confirmed with the Drive box unticked, mdlife says so in the reconnect banner and shows the permission screen again on the next Reconnect. Brief network or Google hiccups no longer mark Drive as disconnected.
+  - If Google's permission screen is confirmed with any box unticked, mdlife says so in the reconnect banner (instead of Google's "insufficient authentication scopes" error) and shows the permission screen again on the next Reconnect. Brief network or Google hiccups no longer mark Drive as disconnected.
 - **Sidebar & file management**:
   - Numbered top-level folders (**0. Trailhead**, **1. Goals**, **2. Projects**, **3. Agent Skills**, **4. Notes**, **5. Archive**), a folder filter, and search across names, tags and content.
   - Add a project sub-folder or an archive year, create files in a folder, download a single file.

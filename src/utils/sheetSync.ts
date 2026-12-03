@@ -9,7 +9,13 @@
  * [ID, Saved At, ...one column per field in Category Studio order]. Rows are matched by ID.
  */
 
-import { getAccessToken, markTokenExpired } from './googleAuth';
+import {
+  getAccessToken,
+  isScopeError,
+  markTokenExpired,
+  MISSING_GOOGLE_ACCESS_MESSAGE,
+  reportMissingGoogleAccess,
+} from './googleAuth';
 import { openDrivePicker, PickedDriveFile } from './googleDocs';
 import { storageKey } from './storageKeys';
 import { quoteYamlString } from './markdownParser';
@@ -98,6 +104,10 @@ async function sheetsFetch<T = unknown>(path: string, init: RequestInit = {}): P
   }
   if (res.status === 403 || res.status === 404) {
     const text = await res.text();
+    if (isScopeError(res.status, text)) {
+      reportMissingGoogleAccess();
+      throw new Error(MISSING_GOOGLE_ACCESS_MESSAGE);
+    }
     if (/SERVICE_DISABLED|has not been used|is disabled/i.test(text)) {
       throw new Error(
         'The Google Sheets API is turned off for mdlife. Enable it in Google Cloud Console → APIs & Services, then try again.',

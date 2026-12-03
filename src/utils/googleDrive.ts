@@ -1,5 +1,11 @@
 import { FileCategory, VaultFile } from '../types';
-import { getAccessToken, markTokenExpired } from './googleAuth';
+import {
+  getAccessToken,
+  isScopeError,
+  markTokenExpired,
+  MISSING_GOOGLE_ACCESS_MESSAGE,
+  reportMissingGoogleAccess,
+} from './googleAuth';
 import {
   folderAllowsAltFormats,
   getFileFormat,
@@ -95,6 +101,10 @@ async function driveFetch(endpoint: string, options: RequestInit = {}): Promise<
     if (res.status === 401) {
       markTokenExpired('Google Drive session expired (401)');
       throw new DriveAuthError(message);
+    }
+    if (isScopeError(res.status, errText)) {
+      reportMissingGoogleAccess();
+      throw new DriveAuthError(MISSING_GOOGLE_ACCESS_MESSAGE);
     }
     throw new DriveApiError(message, res.status);
   }
