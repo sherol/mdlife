@@ -107,6 +107,8 @@ export default function App({ forceOffline = false }: AppProps) {
   // Google Drive & Auth State
   const [googleUser, setGoogleUser] = useState<User | null>(null);
   const [driveStatus, setDriveStatus] = useState<DriveConnectionStatus>('disconnected');
+  // Why Drive is disconnected, when the auth layer said (shown in the editor's banner).
+  const [driveStatusError, setDriveStatusError] = useState<string | undefined>();
   const [unsavedFileIds, updateUnsaved, unsavedRef] = useRefState<Set<string>>(loadUnsavedFileIds);
   const [isReloadModalOpen, setIsReloadModalOpen] = useState(false);
   const [hasBypassedAuth, setHasBypassedAuth] = useState<boolean>(
@@ -186,6 +188,8 @@ export default function App({ forceOffline = false }: AppProps) {
   useEffect(() => {
     const unsubscribe = subscribeDriveStatus((status, details) => {
       setDriveStatus(status);
+      if (status === 'connected') setDriveStatusError(undefined);
+      else if (status !== 'checking' && details?.error) setDriveStatusError(details.error);
       if (status === 'expired') {
         setToastNotification({
           type: 'error',
@@ -1310,6 +1314,7 @@ export default function App({ forceOffline = false }: AppProps) {
                   isSavingToDrive={isSavingSingleFileToDrive}
                   isDriveSyncing={isDriveSyncing}
                   driveStatus={driveStatus}
+                  driveStatusError={driveStatusError}
                   isUnsavedToDrive={currentFile ? unsavedFileIds.has(currentFile.id) : false}
                   onReconnectDrive={handleReconnectDrive}
                   googleUser={googleUser}

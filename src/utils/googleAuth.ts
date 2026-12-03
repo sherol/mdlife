@@ -21,6 +21,45 @@ provider.addScope('https://www.googleapis.com/auth/drive.file');
 provider.addScope('https://www.googleapis.com/auth/drive.metadata.readonly');
 provider.addScope('https://www.googleapis.com/auth/documents.readonly');
 
+/** Without this scope mdlife can't read or save the vault. */
+export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const TOKENINFO_URL = 'https://oauth2.googleapis.com/tokeninfo';
+
+export const MISSING_DRIVE_ACCESS_MESSAGE =
+  "Google didn't give mdlife access to your Drive. Click Reconnect Drive and, on Google's " +
+  'permission screen, tick the box that lets mdlife see, edit and create its Drive files.';
+
+/** Google's consent screen lets people untick Drive access; the sign-in then "succeeds" without it. */
+export class MissingDriveAccessError extends Error {
+  constructor() {
+    super(MISSING_DRIVE_ACCESS_MESSAGE);
+    this.name = 'MissingDriveAccessError';
+  }
+}
+
+// After a sign-in without Drive access, ask Google to show the permission checkboxes again.
+let forceConsentNextSignIn = false;
+
+/**
+ * Asks Google which scopes the token carries. Returns false only when Google answers and Drive
+ * access is missing; a failed lookup (offline, blocked) doesn't stop the sign-in.
+ */
+export const tokenHasDriveAccess = async (token: string): Promise<boolean> => {
+  try {
+    const res = await fetch(`${TOKENINFO_URL}?access_token=${encodeURIComponent(token)}`);
+    if (!res.ok) return true;
+    const info = (await res.json()) as { scope?: unknown };
+    if (typeof info.scope !== 'string') return true;
+    return info.scope.split(/\s+/).includes(DRIVE_FILE_SCOPE);
+  } catch {
+    return true;
+  }
+};
+
+/** True for Drive's 403 answers that mean the token lacks permission (not a rate limit). */
+const isPermissionError = (status: number, body: string): boolean =>
+  status === 403 && /insufficient|scope|permission/i.test(body) && !/rate ?limit/i.test(body);
+
 // The OAuth access token lives in memory, mirrored to sessionStorage (per tab, cleared when the
 // tab closes) so a reload doesn't force a new popup. It is never written to localStorage.
 const SESSION_TOKEN_KEY = 'gdrive_oauth_token';
@@ -185,11 +224,17 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
   try {
     isSigningIn = true;
     notifyDriveStatus('checking');
+    provider.setCustomParameters(forceConsentNextSignIn ? { prompt: 'consent' } : {});
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Failed to obtain Google OAuth access token');
     }
+    if (!(await tokenHasDriveAccess(credential.accessToken))) {
+      forceConsentNextSignIn = true;
+      throw new MissingDriveAccessError();
+    }
+    forceConsentNextSignIn = false;
 
     // Firebase exposes the OAuth response's expires_in as `oauthExpireIn` on the raw token response.
     // It isn't part of UserCredential's public type, hence the narrow cast.
@@ -242,6 +287,7 @@ export const testDriveConnection = async (): Promise<{
     return { ok: false, error: 'Not connected to Google Drive' };
   }
 
+  const statusBefore = currentConnectionStatus;
   notifyDriveStatus('checking');
   try {
     const res = await fetch(
@@ -263,10 +309,17 @@ export const testDriveConnection = async (): Promise<{
     }
 
     if (!res.ok) {
-      const errText = await res.text();
-      const msg = `Google Drive error (${res.status}): ${errText}`;
-      notifyDriveStatus('disconnected', { error: msg });
-      return { ok: false, error: msg };
+      const errText = await res.text().catch(() => '');
+      if (isPermissionError(res.status, errText)) {
+        // The token is valid but can't use Drive: only a new sign-in with Drive access fixes it.
+        clearToken();
+        forceConsentNextSignIn = true;
+        notifyDriveStatus('disconnected', { error: MISSING_DRIVE_ACCESS_MESSAGE });
+        return { ok: false, error: MISSING_DRIVE_ACCESS_MESSAGE };
+      }
+      // Rate limits and Google outages are temporary: keep the session, the next check retries.
+      notifyDriveStatus(statusBefore === 'checking' ? 'connected' : statusBefore);
+      return { ok: false, error: `Google Drive error (${res.status}): ${errText}` };
     }
 
     const data = await res.json();
@@ -274,9 +327,9 @@ export const testDriveConnection = async (): Promise<{
     notifyDriveStatus('connected', { email });
     return { ok: true, email };
   } catch (err) {
-    const errorMsg = getErrorMessage(err) || 'Network error reaching Google Drive';
-    notifyDriveStatus('disconnected', { error: errorMsg });
-    return { ok: false, error: errorMsg };
+    // Network hiccup: the token is still good, so leave the status as it was.
+    notifyDriveStatus(statusBefore === 'checking' ? 'connected' : statusBefore);
+    return { ok: false, error: getErrorMessage(err) || 'Network error reaching Google Drive' };
   }
 };
 
