@@ -308,7 +308,9 @@ export const ImportGoogleDocModal: React.FC<ImportGoogleDocModalProps> = ({
               )}
             </div>
             <p className="text-[11px] text-stone-400">
-              Paste any Google Doc share URL or raw ID (e.g., <code>1ABC...xyz</code>).
+              Paste a Google Doc link or ID (e.g., <code>1ABC...xyz</code>). mdlife can only open
+              Docs you&apos;ve chosen with the picker above, so a link to any other Doc won&apos;t
+              work.
             </p>
           </div>
 

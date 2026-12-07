@@ -295,6 +295,10 @@ export function openGoogleDocsPicker({
   });
 }
 
+export const PICK_DOC_FIRST_MESSAGE =
+  "mdlife can't open this Google Doc from its link. mdlife can only see Docs you choose " +
+  'yourself, so click "Browse with Google Drive Picker" and select the Doc there.';
+
 /**
  * Fetches the document from Google Docs API v1 or falls back to Drive export.
  */
@@ -335,6 +339,10 @@ export async function fetchGoogleDocData(
     if (isScopeError(exportRes.status, errText)) {
       reportMissingGoogleAccess();
       throw new Error(MISSING_GOOGLE_ACCESS_MESSAGE);
+    }
+    if (exportRes.status === 403 || exportRes.status === 404) {
+      // drive.file only reaches Docs mdlife created or that were picked in the Google Picker.
+      throw new Error(PICK_DOC_FIRST_MESSAGE);
     }
     let errDetail = 'Failed to fetch Google Document';
     try {
