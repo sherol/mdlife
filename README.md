@@ -38,7 +38,7 @@ Live: https://sherol.github.io/mdlife (offline demo without Google login: https:
   - Mermaid diagrams: a ` ```mermaid ` code block is drawn as a diagram in the preview (flowcharts, sequence diagrams, Gantt charts, mind maps, …), following light/dark mode. A diagram with a mistake shows its code and Mermaid's error. The Mermaid library loads only when a note with a diagram is opened.
 - **Import / export**:
   - Drag and drop local `.md` files into the sidebar (or use the import button) to import them.
-  - Import a Google Doc as a markdown note (pick it with the Google Picker or paste its URL).
+  - Import a Google Doc as a markdown note: pick it with the Google Picker (a pasted link works only for a Doc already picked or created by mdlife).
   - Download the entire vault as a `.zip` file. The ZIP includes `.mdlife-export.json` with the time it was exported, so a tool that unpacks it (such as a repo action) can refuse an export older than its copy.
 - **0. Trailhead**: The first folder in the sidebar. Its `start.md` is the vault's home page: the app opens on it at every login and edits like any other note, it's created automatically when missing, and it can't be deleted or renamed. Edit it into your own map of the vault; other notes can live in the folder too.
 - **Edit together via Google Docs**: Share any note as a Google Doc (button "Edit in Google Docs" in the editor). You keep editing in mdlife; someone else edits the Google Doc. Changes sync both ways (on save, when the note is opened, and every 30 seconds while it's open); edits to different parts are merged automatically, and if you both change the same lines mdlife asks which to keep. The note's metadata stays in mdlife. Simple formatting (headings, bold/italic, lists, checklists, links, tables) round-trips; Docs-only formatting (colors, fonts, images) may be dropped when saving from mdlife.
@@ -131,7 +131,7 @@ Parent Goal: [[ai-systems-mastery.md]]
 - **Styling**: Tailwind CSS v4 (`@tailwindcss/vite`)
 - **Markdown rendering**: `react-markdown` + `remark-gfm` (frontmatter is parsed by a small built-in parser), Mermaid for diagrams (loaded on demand)
 - **Authentication**: Firebase Authentication (Google Sign-In)
-- **Google APIs**: Drive REST API v3 (storage, sharing, backups), Docs API (Google Doc import), Sheets API v4 (SheetSync), Google Picker
+- **Google APIs**: Drive REST API v3 (storage, sharing, backups), Docs API (Google Doc import of picked Docs), Sheets API v4 (SheetSync), Google Picker
 - **Merging**: `node-diff3` (three-way merge for notes edited in Google Docs)
 - **ZIP export**: JSZip
 - **Icons**: Lucide React
@@ -201,7 +201,7 @@ To enable Google Sign-In on your published GitHub Pages URL (e.g. `https://<your
 - The app requests these Google scopes:
   - `drive.file`: read and write **only the files the app created or that you picked** with the Google Picker (the vault, shared Google Docs, your SheetSync sheet). It cannot read or change your other Drive files.
   - `drive.metadata.readonly`: file names and details (not contents).
-  - `documents.readonly`: read a Google Doc you import.
+- The app does **not** ask to read all your Google Docs. To import a Google Doc, pick it with the Google Picker; that gives mdlife access to that one Doc only. Pasting a link works only for a Doc you've already picked or that mdlife created.
 - No vault contents are stored on any external server. All API calls go directly from your browser to Google APIs; the vault is also cached in your browser's `localStorage`.
 
 ---
