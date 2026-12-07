@@ -39,7 +39,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 const ALL_SCOPES = ['openid', ...REQUESTED_SCOPES].join(' ');
-const DRIVE_ONLY = 'openid https://www.googleapis.com/auth/drive.file';
+const NO_DRIVE = 'openid email profile';
 const SCOPE_ERROR = 'Request had insufficient authentication scopes.';
 const fetchMock = vi.fn();
 
@@ -82,8 +82,8 @@ describe('findMissingScopes', () => {
   });
 
   it('lists the permissions whose boxes were unticked', async () => {
-    fetchMock.mockResolvedValue(json({ scope: DRIVE_ONLY }));
-    expect(await findMissingScopes('tok')).toEqual(REQUESTED_SCOPES.slice(1));
+    fetchMock.mockResolvedValue(json({ scope: NO_DRIVE }));
+    expect(await findMissingScopes('tok')).toEqual(REQUESTED_SCOPES);
   });
 
   it("doesn't block sign-in when the lookup fails", async () => {
@@ -111,7 +111,7 @@ describe('isScopeError', () => {
 describe('googleSignIn', () => {
   it('rejects a sign-in with an unticked permission and asks Google for consent next time', async () => {
     const status = trackStatus();
-    mockSignIn(DRIVE_ONLY);
+    mockSignIn(NO_DRIVE);
     await expect(googleSignIn()).rejects.toBeInstanceOf(MissingGoogleAccessError);
     expect(status.last()).toEqual({ status: 'disconnected', error: MISSING_GOOGLE_ACCESS_MESSAGE });
 
@@ -174,5 +174,11 @@ describe('testDriveConnection', () => {
     expect(res.expired).toBe(true);
     expect(status.last().status).toBe('expired');
     status.unsubscribe();
+  });
+});
+
+describe('REQUESTED_SCOPES', () => {
+  it('asks only for access to the files mdlife uses', () => {
+    expect(REQUESTED_SCOPES).toEqual(['https://www.googleapis.com/auth/drive.file']);
   });
 });

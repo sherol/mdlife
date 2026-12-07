@@ -16,12 +16,9 @@ const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
 const provider = new GoogleAuthProvider();
-// Least-privilege scopes. drive.file covers the vault, shared Docs, and any Doc or sheet picked
-// in the Google Picker; there is deliberately no scope that can read all of the user's Docs.
-export const REQUESTED_SCOPES = [
-  'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/drive.metadata.readonly',
-];
+// The only scope: drive.file covers the vault, shared Docs, and any Doc or sheet picked in the
+// Google Picker. There is deliberately no scope that can see the user's other Drive files or Docs.
+export const REQUESTED_SCOPES = ['https://www.googleapis.com/auth/drive.file'];
 REQUESTED_SCOPES.forEach((scope) => provider.addScope(scope));
 
 const TOKENINFO_URL = 'https://oauth2.googleapis.com/tokeninfo';
