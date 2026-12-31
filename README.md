@@ -15,6 +15,7 @@ Live: https://sherol.github.io/mdlife (offline demo without Google login: https:
   - Edits are auto-saved to Drive (debounced) and backed up to browser `localStorage` so unsaved work is never lost.
   - Create, rename, and delete files directly within your Drive folder hierarchy.
   - Reload from Drive and initialize the starter templates on demand.
+  - Drive comes first: after **Reconnect Drive**, and whenever you come back to mdlife after a minute or more (switching tabs or apps, reopening it on a phone or tablet), the vault is reloaded from Drive so edits made on another device show up. Edits in this browser that aren't in Drive yet are kept. Until the vault has loaded from Drive, the reconnect banner says you're looking at this browser's copy.
   - Share a project folder with another Google account.
   - If a file changed in Drive since you last loaded it, your version is saved and Drive's version is kept next to it as `<name> (conflict).md`.
   - Works offline: edits stay in the browser and sync when the connection (or Google session) is back. You can also skip sign-in and use local-only mode.

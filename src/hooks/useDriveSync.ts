@@ -35,7 +35,7 @@ import {
   normalizeMarkdown,
   resolveChunks,
 } from '../utils/docMerge';
-import { subscribeDriveStatus, testDriveConnection } from '../utils/googleAuth';
+import { getAccessToken, subscribeDriveStatus, testDriveConnection } from '../utils/googleAuth';
 import { parseFrontmatter } from '../utils/markdownParser';
 import {
   loadPendingDeletions,
@@ -48,6 +48,8 @@ import { fileExtension, getFileFrontmatter, stripFileExtension } from '../utils/
 const AUTOSAVE_DELAY_MS = 1200;
 /** How often an open shared note checks its Google Doc for the other person's edits. */
 const SHARED_DOC_POLL_MS = 30_000;
+/** Coming back to mdlife reloads the vault from Drive if it was last loaded longer ago than this. */
+export const AUTO_REFRESH_AFTER_MS = 60_000;
 
 const docApi: DocApi = {
   getMeta: getSharedDocMeta,
@@ -223,6 +225,10 @@ export function useDriveSync({
   const pendingDeletionsRef = useRef<PendingDriveDeletion[]>(loadPendingDeletions());
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const isFetchingRef = useRef(false);
+  /** When the vault was last loaded from Drive (0 = not yet this session). */
+  const lastDriveLoadAtRef = useRef(0);
+  /** Files saved to Drive while a load is downloading: the download may predate the save. */
+  const savedDuringFetchRef = useRef<Set<string> | null>(null);
 
   const canSync = () =>
     enabledRef.current &&
@@ -266,6 +272,7 @@ export function useDriveSync({
    */
   const recordSaved = useCallback(
     (localId: string, savedContent: string, driveFileId: string, modifiedTime?: string) => {
+      savedDuringFetchRef.current?.add(localId);
       updateFiles((prev) => {
         let changed = false;
         const next = prev.map((f) => {
@@ -606,12 +613,18 @@ export function useDriveSync({
       try {
         setIsRefreshingDrive(true);
         if (!isSilent) setIsLoadingDriveFiles(true);
+        savedDuringFetchRef.current = new Set();
         const snapshot = await importVaultFromDrive();
+        // Keep the local copy of anything saved while downloading: it is newer than the download.
+        const keepLocal = new Set([...unsavedRef.current, ...savedDuringFetchRef.current]);
         const { merged, preservedCount } = mergeDriveFiles(
           filesRef.current,
           snapshot.files,
-          unsavedRef.current,
-          { pruneMissing: true, failedPaths: snapshot.failedPaths },
+          keepLocal,
+          {
+            pruneMissing: true,
+            failedPaths: snapshot.failedPaths,
+          },
         );
         // Every vault has trailhead/start.md: create (or move from the old README.md) and upload it.
         const withTrailhead = ensureTrailhead(merged);
@@ -659,18 +672,22 @@ export function useDriveSync({
           }
         }
         setHasLoadedFromDrive(true);
+        lastDriveLoadAtRef.current = Date.now();
         return true;
       } catch (err) {
         console.error('Failed to load files from Google Drive:', err);
         if (err instanceof DriveAuthError) {
           setDriveStatusRef.current('expired');
         }
-        notifyRef.current({
-          type: 'error',
-          text: getErrorMessage(err) || 'Failed to load files from Google Drive',
-        });
+        if (!isSilent) {
+          notifyRef.current({
+            type: 'error',
+            text: getErrorMessage(err) || 'Failed to load files from Google Drive',
+          });
+        }
         return false;
       } finally {
+        savedDuringFetchRef.current = null;
         isFetchingRef.current = false;
         setIsRefreshingDrive(false);
         setIsLoadingDriveFiles(false);
@@ -812,6 +829,27 @@ export function useDriveSync({
     return () => clearTimeout(timer);
   }, [enabled, driveStatus, unsavedFileIds, files, pendingDeletionCount, flushSaves]);
 
+  // Coming back to mdlife (switching tabs or apps, reopening a suspended tab on a phone or tablet):
+  // reload from Drive so edits made on another device show up. Unsaved local edits are kept.
+  useEffect(() => {
+    if (!enabled) return;
+    const maybeRefresh = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (isFetchingRef.current || !canSync()) return;
+      if (Date.now() - lastDriveLoadAtRef.current < AUTO_REFRESH_AFTER_MS) return;
+      if (!(await getAccessToken())) return; // not signed in to Drive: Reconnect loads instead
+      void refreshFromDrive(true);
+    };
+    window.addEventListener('focus', maybeRefresh);
+    window.addEventListener('pageshow', maybeRefresh);
+    document.addEventListener('visibilitychange', maybeRefresh);
+    return () => {
+      window.removeEventListener('focus', maybeRefresh);
+      window.removeEventListener('pageshow', maybeRefresh);
+      document.removeEventListener('visibilitychange', maybeRefresh);
+    };
+  }, [enabled, refreshFromDrive]);
+
   // Network online/offline listeners with automatic Google Drive reconnection (subscribed once; reads refs).
   useEffect(() => {
     if (!enabled) return;
@@ -839,9 +877,11 @@ export function useDriveSync({
       const pendingCount = unsavedRef.current.size;
       if (pendingCount === 0 && pendingDeletionsRef.current.length === 0) {
         notifyRef.current({ type: 'success', text: 'Reconnected to Google Drive successfully.' });
+        void refreshFromDrive(true);
         return;
       }
       const summary = await flushSaves();
+      void refreshFromDrive(true);
       notifyRef.current({
         type: summary.failed > 0 ? 'error' : 'success',
         text: `Reconnected to Google Drive! Synced ${summary.saved} pending local file(s)${summary.failed > 0 ? `, ${summary.failed} failed` : ''}.`,
@@ -854,7 +894,7 @@ export function useDriveSync({
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [enabled, flushSaves, unsavedRef]);
+  }, [enabled, flushSaves, refreshFromDrive, unsavedRef]);
 
   // Warn before leaving with edits not yet in Drive; always flush the local backup.
   useEffect(() => {
