@@ -104,6 +104,8 @@ interface MarkdownEditorProps {
   driveStatus?: DriveConnectionStatus;
   /** Why Drive is disconnected, if known; shown in the reconnect banner. */
   driveStatusError?: string;
+  /** The vault hasn't been loaded from Drive this session: files come from this browser's copy. */
+  showingLocalCopy?: boolean;
   isUnsavedToDrive?: boolean;
   onReconnectDrive?: () => void;
   googleUser?: User | null;
@@ -130,6 +132,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   isDriveSyncing = false,
   driveStatus = 'disconnected',
   driveStatusError,
+  showingLocalCopy = false,
   isUnsavedToDrive = false,
   onReconnectDrive,
   googleUser,
@@ -996,9 +999,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
               <strong>Google Drive disconnected.</strong>{' '}
-              {isUnsavedToDrive
-                ? 'Your latest edits are safe in browser storage. Click to reconnect and sync.'
-                : 'Your files are safe in local storage. Click Reconnect to resume sync.'}
+              {showingLocalCopy
+                ? "You're seeing the copy saved in this browser, which may be out of date. Reconnect to load the latest from Drive."
+                : isUnsavedToDrive
+                  ? 'Your latest edits are safe in browser storage. Click to reconnect and sync.'
+                  : 'Your files are safe in local storage. Click Reconnect to resume sync.'}
               {driveStatusError && (
                 <span className="block mt-0.5 text-amber-800" id="drive-status-error">
                   {driveStatusError}

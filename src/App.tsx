@@ -993,15 +993,25 @@ export default function App({ forceOffline = false }: AppProps) {
         setGoogleUser(res.user);
         setDriveStatus('connected');
 
-        // Immediately push any pending unsaved files (and pending deletions) to Google Drive
-        if (unsavedRef.current.size > 0) {
-          const summary = await flushSaves();
+        // Push pending local edits (and deletions) first, then load the latest vault from Drive:
+        // this browser's copy may be out of date (e.g. edited meanwhile on another device).
+        const summary = await flushSaves();
+        const loaded = await fetchFilesFromDrive(true);
+        if (summary.authFailed) return; // the sync queue already showed the "session expired" toast
+        if (summary.failed > 0 || summary.skipped > 0 || summary.conflicts > 0) {
           notifySyncSummary(summary, 'Reconnected to Google Drive! Saved');
+        } else if (!loaded) {
+          setToastNotification({
+            type: 'error',
+            text: "Reconnected to Google Drive, but couldn't load the latest files. Try Reload from Drive.",
+          });
         } else {
-          flushSaves([]);
           setToastNotification({
             type: 'success',
-            text: 'Reconnected to Google Drive successfully.',
+            text:
+              summary.saved > 0
+                ? `Reconnected to Google Drive: saved ${summary.saved} file(s) and loaded the latest files.`
+                : 'Reconnected to Google Drive and loaded the latest files.',
           });
         }
       }
@@ -1315,6 +1325,7 @@ export default function App({ forceOffline = false }: AppProps) {
                   isDriveSyncing={isDriveSyncing}
                   driveStatus={driveStatus}
                   driveStatusError={driveStatusError}
+                  showingLocalCopy={!hasLoadedFromDrive}
                   isUnsavedToDrive={currentFile ? unsavedFileIds.has(currentFile.id) : false}
                   onReconnectDrive={handleReconnectDrive}
                   googleUser={googleUser}
